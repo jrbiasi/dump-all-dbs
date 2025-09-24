@@ -1,10 +1,10 @@
-import { exec } from 'child_process';
-import fs from 'fs';
-import mysql from 'mysql2';
-import path from 'path';
+import { spawn } from 'child_process'
+import fs from 'fs'
+import mysql from 'mysql2'
+import path from 'path'
 
 interface DatabaseRow {
-  Database: string;
+  Database: string
 }
 
 const connection = mysql.createConnection({
@@ -12,12 +12,12 @@ const connection = mysql.createConnection({
   user: 'root',
   password: '',
   port: 3306,
-});
+})
 
 async function getDatabases(): Promise<string[]> {
   return new Promise((resolve, reject) => {
     connection.query('SHOW DATABASES', (err: any, results: DatabaseRow[]) => {
-      if (err) return reject(err);
+      if (err) return reject(err)
 
       const databases = results
         .map((db: DatabaseRow) => db.Database)
@@ -26,48 +26,61 @@ async function getDatabases(): Promise<string[]> {
             db !== 'information_schema' &&
             db !== 'mysql' &&
             db !== 'performance_schema'
-        );
+        )
 
-      resolve(databases);
-    });
-  });
+      resolve(databases)
+    })
+  })
 }
 
 async function backupDatabase(dbName: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const filePath = path.join(__dirname, 'backups', `${dbName}.sql`);
-    
+    const filePath = path.join(__dirname, 'backups', `${dbName}.sql`)
+
     if (!fs.existsSync(path.dirname(filePath))) {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.mkdirSync(path.dirname(filePath), { recursive: true })
     }
 
-    const dumpCommand = `mysqldump -u root ${dbName} > ${filePath}`;
+    const dumpCommand = spawn('mysqldump', [
+      '-u',
+      'root',
+      '--skip-lock-tables',
+      '--no-tablespaces',
+      dbName,
+    ])
 
-    exec(dumpCommand, (err, stdout, stderr) => {
-      if (err) {
-        console.error(`Erro ao fazer backup do banco de dados ${dbName}:`, stderr);
-        return reject(err);
+    const writeStream = fs.createWriteStream(filePath)
+
+    dumpCommand.stdout.pipe(writeStream)
+
+    dumpCommand.stderr.on('data', (data) => {
+      console.error(`Erro no mysqldump: ${data}`)
+    })
+
+    dumpCommand.on('close', (code) => {
+      if (code === 0) {
+        console.log(`Backup do banco de dados ${dbName} concluído.`)
+        resolve()
+      } else {
+        reject(new Error(`mysqldump falhou com código ${code}`))
       }
-
-      console.log(`Backup do banco de dados ${dbName} concluído.`);
-      resolve();
-    });
-  });
+    })
+  })
 }
 
 async function backupAllDatabases() {
   try {
-    const databases = await getDatabases();
+    const databases = await getDatabases()
     for (const db of databases) {
-      await backupDatabase(db);
+      await backupDatabase(db)
     }
 
-    console.log('Backup de todos os bancos de dados concluído com sucesso.');
+    console.log('Backup de todos os bancos de dados concluído com sucesso.')
   } catch (error) {
-    console.error('Erro ao realizar o backup:', error);
+    console.error('Erro ao realizar o backup:', error)
   } finally {
-    connection.end();
+    connection.end()
   }
 }
 
-backupAllDatabases();
+backupAllDatabases()
